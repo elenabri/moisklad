@@ -1,0 +1,12 @@
+{
+  "paymentin": [],
+  "paymentout": [],
+  "salesreturn": [],
+  "purchasereturn": [],
+  "invoiceout": [],
+  "invoicein": [],
+  "demand": [],
+  "supply": [],
+  "purchaseorder": [],
+  "customerorder": []
+}

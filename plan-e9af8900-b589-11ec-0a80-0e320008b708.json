@@ -1,0 +1,18 @@
+{
+  "paymentin": [],
+  "paymentout": [],
+  "salesreturn": [],
+  "purchasereturn": [],
+  "invoiceout": [],
+  "invoicein": [],
+  "demand": [
+    "017dd1ff-606a-11eb-0a80-027700044000",
+    "f2c15678-66c6-11eb-0a80-04c3000785ac"
+  ],
+  "supply": [],
+  "purchaseorder": [],
+  "customerorder": [
+    "0e07fc29-5fd8-11eb-0a80-0690000fa20c",
+    "59d01303-66c3-11eb-0a80-05e90006bfb9"
+  ]
+}

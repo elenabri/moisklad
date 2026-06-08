@@ -1,0 +1,3949 @@
+const express = require('express');
+const axios = require('axios');
+const fs = require('fs');
+
+const app = express();
+
+const MS_TOKEN = '7b74e255c703ea5eb74c3017a8de663a594add33';
+
+const api = axios.create({
+  baseURL: 'https://api.moysklad.ru/api/remap/1.2',
+  headers: {
+    Authorization: `Bearer ${MS_TOKEN}`
+  }
+});
+
+app.use(express.static('public'));
+app.use(express.json());
+
+app.get('/test', async (req, res) => {
+
+    try {
+
+        const response = await api.get(
+            '/entity/productfolder?limit=5'
+        );
+
+        res.json(response.data);
+
+    } catch (error) {
+
+        console.error(error.response?.data || error.message);
+
+        res.status(500).json({
+            error: error.response?.data || error.message
+        });
+    }
+
+});
+app.get('/stats', async (req, res) => {
+
+    try {
+
+        const entities = [
+            'customerorder',
+            'purchaseorder',
+            'demand',
+            'supply',
+            'invoiceout',
+            'invoicein',
+            'salesreturn',
+            'purchasereturn',
+            'paymentin',
+            'paymentout',
+            'inventory',
+            'enter',
+            'loss',
+            'move'
+        ];
+
+        const result = {};
+
+        for (const entity of entities) {
+
+            try {
+
+                const response = await api.get(
+                    `/entity/${entity}?limit=1`
+                );
+
+                result[entity] =
+                    response.data.meta?.size || 0;
+
+            } catch (e) {
+
+                result[entity] =
+                    'not available';
+            }
+        }
+
+        res.json(result);
+
+    } catch (e) {
+
+        res.status(500).json({
+            error: e.message
+        });
+    }
+
+});
+app.get('/groupStats/:id', async (req, res) => {
+
+    const groupId = req.params.id;
+
+    const href =
+      `https://api.moysklad.ru/api/remap/1.2/entity/productfolder/${groupId}`;
+
+    const entities = [
+        'customerorder',
+        'demand',
+        'invoiceout',
+        'salesreturn',
+        'purchaseorder',
+        'supply',
+        'invoicein',
+        'purchasereturn'
+    ];
+
+    const result = {};
+
+    for (const entity of entities) {
+
+        try {
+
+            const r = await api.get(
+                `/entity/${entity}?limit=1&filter=assortment=${encodeURIComponent(href)}`
+            );
+
+            result[entity] = r.data.meta.size;
+
+        } catch (e) {
+
+            result[entity] = e.response?.status || 'error';
+        }
+    }
+
+    res.json(result);
+});
+
+async function getAll(entity) {
+
+    let offset = 0;
+    const limit = 1000;
+
+    let rows = [];
+
+    while (true) {
+
+        const response = await api.get(
+            `/entity/${entity}?limit=${limit}&offset=${offset}`
+        );
+
+        rows.push(...response.data.rows);
+
+        console.log(
+            entity,
+            rows.length,
+            '/',
+            response.data.meta.size
+        );
+
+        if (rows.length >= response.data.meta.size) {
+            break;
+        }
+
+        offset += limit;
+    }
+
+    return rows;
+}
+
+app.get('/buildCatalog', async (req, res) => {
+
+    try {
+
+        const folders = await getAll('productfolder');
+        const products = await getAll('product');
+
+        const data = {
+            folders,
+            products
+        };
+
+        fs.writeFileSync(
+            'catalog.json',
+            JSON.stringify(data, null, 2),
+            'utf8'
+        );
+
+        res.json({
+            folders: folders.length,
+            products: products.length
+        });
+
+    } catch (e) {
+
+        console.error(e);
+
+        res.status(500).json({
+            error: e.message
+        });
+    }
+
+});
+app.get('/groupDocs/:entity/:groupId', async (req, res) => {
+
+    try {
+
+        const { entity, groupId } = req.params;
+
+        const href =
+            `https://api.moysklad.ru/api/remap/1.2/entity/productfolder/${groupId}`;
+
+        let offset = 0;
+        const limit = 1000;
+
+        let rows = [];
+
+        while (true) {
+
+            const response = await api.get(
+                `/entity/${entity}?limit=${limit}&offset=${offset}&filter=assortment=${encodeURIComponent(href)}`
+            );
+
+            rows.push(...response.data.rows);
+
+            console.log(
+                entity,
+                rows.length,
+                '/',
+                response.data.meta.size
+            );
+
+            if (rows.length >= response.data.meta.size) {
+                break;
+            }
+
+            offset += limit;
+        }
+
+        res.json({
+            total: rows.length,
+            rows
+        });
+
+    } catch (e) {
+
+        console.error(e.response?.data || e.message);
+
+        res.status(500).json({
+            error: e.response?.data || e.message
+        });
+    }
+});
+app.get('/inspect/:entity/:id', async (req, res) => {
+
+    try {
+
+        const response = await api.get(
+            `/entity/${req.params.entity}/${req.params.id}`
+        );
+
+        res.json(response.data);
+
+    } catch (e) {
+
+        console.error(e.response?.data || e.message);
+
+        res.status(500).json({
+            error: e.response?.data || e.message
+        });
+    }
+});
+app.get('/inspectHref', async (req, res) => {
+
+    try {
+
+        const href = req.query.href;
+
+        const response = await api.get(
+            href.replace(
+                'https://api.moysklad.ru/api/remap/1.2',
+                ''
+            )
+        );
+
+        res.json(response.data);
+
+    } catch (e) {
+
+        console.error(e.response?.data || e.message);
+
+        res.status(500).json({
+            error: e.response?.data || e.message
+        });
+    }
+});
+app.get('/doc/:type/:id', async (req, res) => {
+
+    try {
+
+        const { type, id } = req.params;
+
+        const response = await api.get(
+            `/entity/${type}/${id}`
+        );
+
+        res.json(response.data);
+
+    } catch (e) {
+
+        res.status(500).json({
+            error: e.message
+        });
+    }
+});
+app.get('/links/:groupId', async (req, res) => {
+
+    const groupId = req.params.groupId;
+
+    const href =
+      `https://api.moysklad.ru/api/remap/1.2/entity/productfolder/${groupId}`;
+
+    const result = {
+        orders: [],
+        demands: []
+    };
+
+    let offset = 0;
+
+    while (true) {
+
+        const r = await api.get(
+            `/entity/demand?limit=1000&offset=${offset}&filter=assortment=${encodeURIComponent(href)}`
+        );
+
+        result.demands.push(
+            ...r.data.rows.map(x => ({
+                demandId: x.id,
+                customerOrder:
+                    x.customerOrder?.meta?.href || null
+            }))
+        );
+
+        if (
+            result.demands.length >=
+            r.data.meta.size
+        ) {
+            break;
+        }
+
+        offset += 1000;
+    }
+
+    res.json({
+        total: result.demands.length,
+        sample: result.demands.slice(0, 20)
+    });
+
+});
+app.get('/buildTree/:groupId', async (req, res) => {
+
+    const groupId = req.params.groupId;
+
+    const href =
+      `https://api.moysklad.ru/api/remap/1.2/entity/productfolder/${groupId}`;
+
+    const result = {
+        customerorders: new Set(),
+        demands: []
+    };
+
+    let offset = 0;
+
+    while (true) {
+
+        const r = await api.get(
+            `/entity/demand?limit=1000&offset=${offset}&filter=assortment=${encodeURIComponent(href)}`
+        );
+
+        for (const demand of r.data.rows) {
+
+            result.demands.push(demand.id);
+
+            if (demand.customerOrder?.meta?.href) {
+
+                const orderId =
+                    demand.customerOrder.meta.href
+                        .split('/')
+                        .pop();
+
+                result.customerorders.add(orderId);
+            }
+        }
+
+        if (
+            result.demands.length >=
+            r.data.meta.size
+        ) {
+            break;
+        }
+
+        offset += 1000;
+    }
+
+    res.json({
+        demands: result.demands.length,
+        customerorders:
+            result.customerorders.size
+    });
+
+});
+app.get('/fullIndex/:groupId', async (req, res) => {
+
+    const groupId = req.params.groupId;
+
+    const href =
+        `https://api.moysklad.ru/api/remap/1.2/entity/productfolder/${groupId}`;
+
+    const entities = [
+        'customerorder',
+        'demand',
+        'salesreturn',
+        'invoiceout',
+        'invoicein',
+        'purchaseorder',
+        'supply',
+        'purchasereturn'
+    ];
+
+    const result = {};
+
+    for (const entity of entities) {
+
+        let offset = 0;
+        let rows = [];
+
+        while (true) {
+
+            const r = await api.get(
+                `/entity/${entity}?limit=1000&offset=${offset}&filter=assortment=${encodeURIComponent(href)}`
+            );
+
+            rows.push(...r.data.rows);
+
+            if (rows.length >= r.data.meta.size) {
+                break;
+            }
+
+            offset += 1000;
+        }
+
+        result[entity] = rows;
+
+        console.log(
+            entity,
+            rows.length
+        );
+    }
+
+    fs.writeFileSync(
+        'group-index.json',
+        JSON.stringify(result, null, 2)
+    );
+
+    res.json({
+        saved: true
+    });
+
+});
+async function getGroupCounts(groupId) {
+    const href =
+      `https://api.moysklad.ru/api/remap/1.2/entity/productfolder/${groupId}`;
+
+    const demandResponse = await api.get(
+        `/entity/demand?limit=1000&filter=assortment=${encodeURIComponent(href)}`
+    );
+
+    return {
+        demands: demandResponse.data.meta.size
+    };
+}
+
+async function buildPlanForGroup(groupId) {
+
+  const href =
+    `https://api.moysklad.ru/api/remap/1.2/entity/productfolder/${groupId}`;
+
+  const entities = [
+    'customerorder',
+    'demand',
+    'salesreturn',
+    'invoiceout',
+    'invoicein',
+    'supply',
+    'purchaseorder',
+    'purchasereturn'
+  ];
+
+  const data = {};
+
+  for (const entity of entities) {
+
+    let offset = 0;
+    const rows = [];
+
+    while (true) {
+
+      const r = await api.get(
+        `/entity/${entity}?limit=1000&offset=${offset}&filter=assortment=${encodeURIComponent(href)}`
+      );
+
+      rows.push(...r.data.rows);
+
+      if (rows.length >= r.data.meta.size) {
+        break;
+      }
+
+      offset += 1000;
+    }
+
+    data[entity] = rows;
+
+    console.log(
+      groupId,
+      entity,
+      rows.length
+    );
+  }
+
+  const paymentInIndex = JSON.parse(
+    fs.readFileSync(
+      'paymentin-index.json',
+      'utf8'
+    )
+  );
+
+  const paymentOutIndex = JSON.parse(
+    fs.readFileSync(
+      'paymentout-index.json',
+      'utf8'
+    )
+  );
+
+  const paymentins = new Set();
+  const paymentouts = new Set();
+
+  const allDocIds = new Set();
+
+  Object.values(data).forEach(rows => {
+
+    rows.forEach(row => {
+
+      allDocIds.add(
+        row.id
+      );
+
+    });
+
+  });
+
+  for (const docId of allDocIds) {
+
+    for (
+      const paymentId of
+      paymentInIndex[docId] || []
+    ) {
+
+      paymentins.add(
+        paymentId
+      );
+    }
+
+    for (
+      const paymentId of
+      paymentOutIndex[docId] || []
+    ) {
+
+      paymentouts.add(
+        paymentId
+      );
+    }
+  }
+
+  return {
+
+    paymentin:
+      [...paymentins],
+
+    paymentout:
+      [...paymentouts],
+
+    salesreturn:
+      data.salesreturn.map(
+        x => x.id
+      ),
+
+    purchasereturn:
+      data.purchasereturn.map(
+        x => x.id
+      ),
+
+    invoiceout:
+      data.invoiceout.map(
+        x => x.id
+      ),
+
+    invoicein:
+      data.invoicein.map(
+        x => x.id
+      ),
+
+    demand:
+      data.demand.map(
+        x => x.id
+      ),
+
+    supply:
+      data.supply.map(
+        x => x.id
+      ),
+
+    purchaseorder:
+      data.purchaseorder.map(
+        x => x.id
+      ),
+
+    customerorder:
+      data.customerorder.map(
+        x => x.id
+      )
+  };
+}
+app.get('/peek', (req, res) => {
+
+    const data = JSON.parse(
+        fs.readFileSync('group-index.json', 'utf8')
+    );
+
+    res.json({
+        customerorder: data.customerorder.length,
+        demand: data.demand.length,
+        salesreturn: data.salesreturn.length
+    });
+});
+app.get('/analyze', (req, res) => {
+
+    const data = JSON.parse(
+        fs.readFileSync('group-index.json', 'utf8')
+    );
+
+    res.json({
+        customerorders: data.customerorder.length,
+        demands: data.demand.length,
+        invoiceout: data.invoiceout.length,
+        invoicein: data.invoicein.length,
+        supply: data.supply.length,
+        purchaseorder: data.purchaseorder.length,
+        salesreturn: data.salesreturn.length
+    });
+
+});
+app.get('/relations', (req, res) => {
+
+    const data = JSON.parse(
+        fs.readFileSync('group-index.json', 'utf8')
+    );
+
+    let demandWithOrder = 0;
+
+    for (const d of data.demand) {
+
+        if (d.customerOrder?.meta?.href) {
+            demandWithOrder++;
+        }
+    }
+
+    res.json({
+        demands: data.demand.length,
+        demandWithOrder
+    });
+
+});
+app.get('/schema', (req, res) => {
+
+    const data = JSON.parse(
+        fs.readFileSync('group-index.json', 'utf8')
+    );
+
+    res.json({
+        customerorder: Object.keys(data.customerorder[0]),
+        demand: Object.keys(data.demand[0]),
+        salesreturn: Object.keys(data.salesreturn[0])
+    });
+
+});
+app.get('/deepSchema', (req, res) => {
+
+    const data = JSON.parse(
+        fs.readFileSync('group-index.json', 'utf8')
+    );
+
+    res.json({
+
+        demand: {
+            customerOrder:
+                !!data.demand[0].customerOrder
+        },
+
+        customerorder: {
+            demands:
+                data.customerorder[0].demands?.length || 0
+        },
+
+        salesreturn: {
+            demand:
+                !!data.salesreturn[0].demand,
+
+            payments:
+                data.salesreturn[0].payments?.length || 0
+        }
+
+    });
+
+});
+app.get('/returnPaymentSample', (req, res) => {
+
+    const data = JSON.parse(
+        fs.readFileSync('group-index.json', 'utf8')
+    );
+
+    const doc = data.salesreturn.find(
+        x => x.payments?.length
+    );
+
+    res.json(doc.payments);
+
+});
+app.get('/paymentDoc/:id', async (req, res) => {
+
+    const response = await api.get(
+        `/entity/paymentout/${req.params.id}`
+    );
+
+    res.json(response.data);
+
+});
+app.get('/paymentStats/:groupId', async (req, res) => {
+
+    const groupId = req.params.groupId;
+
+    const href =
+      `https://api.moysklad.ru/api/remap/1.2/entity/productfolder/${groupId}`;
+
+    const payments = new Set();
+
+    let offset = 0;
+
+    while (true) {
+
+        const r = await api.get(
+            `/entity/salesreturn?limit=1000&offset=${offset}&filter=assortment=${encodeURIComponent(href)}`
+        );
+
+        for (const salesReturn of r.data.rows) {
+
+            if (salesReturn.payments) {
+
+                for (const payment of salesReturn.payments) {
+
+                    const id =
+                        payment.meta.href.split('/').pop();
+
+                    payments.add(id);
+                }
+            }
+        }
+
+        if (
+            offset + 1000 >= r.data.meta.size
+        ) {
+            break;
+        }
+
+        offset += 1000;
+    }
+
+    res.json({
+        payments: payments.size
+    });
+});
+app.get('/paymentCheck/:groupId', async (req, res) => {
+
+    const groupId = req.params.groupId;
+
+    const href =
+      `https://api.moysklad.ru/api/remap/1.2/entity/productfolder/${groupId}`;
+
+    let totalReturns = 0;
+    let returnsWithPayments = 0;
+
+    let offset = 0;
+
+    while (true) {
+
+        const r = await api.get(
+            `/entity/salesreturn?limit=1000&offset=${offset}&filter=assortment=${encodeURIComponent(href)}`
+        );
+
+        for (const row of r.data.rows) {
+
+            totalReturns++;
+
+            if (
+                row.payments &&
+                row.payments.length > 0
+            ) {
+                returnsWithPayments++;
+            }
+        }
+
+        if (
+            offset + 1000 >= r.data.meta.size
+        ) {
+            break;
+        }
+
+        offset += 1000;
+    }
+
+    res.json({
+        totalReturns,
+        returnsWithPayments
+    });
+});
+app.get('/buildTreeIndex/:groupId', async (req, res) => {
+
+    const groupId = req.params.groupId;
+
+    const data = JSON.parse(
+        fs.readFileSync('group-index.json', 'utf8')
+    );
+
+    const tree = {
+        customerorders: [],
+        demands: [],
+        salesreturns: [],
+        paymentouts: []
+    };
+
+    // customerorder
+    for (const order of data.customerorder) {
+
+        tree.customerorders.push({
+            id: order.id,
+            demands: order.demands?.map(
+                x => x.meta.href.split('/').pop()
+            ) || []
+        });
+    }
+
+    // demand
+    for (const demand of data.demand) {
+
+        tree.demands.push({
+            id: demand.id,
+            customerOrder:
+                demand.customerOrder?.meta?.href
+                    ?.split('/')
+                    .pop() || null
+        });
+    }
+
+    // salesreturn
+    for (const sr of data.salesreturn) {
+
+        tree.salesreturns.push({
+            id: sr.id,
+            demand:
+                sr.demand?.meta?.href
+                    ?.split('/')
+                    .pop() || null,
+
+            payments:
+                sr.payments?.map(
+                    p => p.meta.href.split('/').pop()
+                ) || []
+        });
+    }
+
+    // paymentout
+    const paymentIds = new Set();
+
+    for (const sr of data.salesreturn) {
+
+        if (!sr.payments) continue;
+
+        for (const payment of sr.payments) {
+
+            const id =
+                payment.meta.href.split('/').pop();
+
+            paymentIds.add(id);
+        }
+    }
+
+    tree.paymentouts = [...paymentIds];
+
+    fs.writeFileSync(
+        `tree-${groupId}.json`,
+        JSON.stringify(tree, null, 2)
+    );
+
+    res.json({
+        customerorders: tree.customerorders.length,
+        demands: tree.demands.length,
+        salesreturns: tree.salesreturns.length,
+        paymentouts: tree.paymentouts.length
+    });
+});
+app.get('/treeSample', (req, res) => {
+
+    const tree = JSON.parse(
+        fs.readFileSync(
+            'tree-01a94a08-956c-11ec-0a80-085a00305f3e.json',
+            'utf8'
+        )
+    );
+
+    res.json({
+        customerorder: tree.customerorders[0],
+        salesreturn: tree.salesreturns[0],
+        paymentout: tree.paymentouts[0]
+    });
+
+});
+app.get('/buildFinalTree', (req, res) => {
+
+    const tree = JSON.parse(
+        fs.readFileSync(
+            'tree-01a94a08-956c-11ec-0a80-085a00305f3e.json',
+            'utf8'
+        )
+    );
+
+    const returnsByDemand = {};
+
+    for (const r of tree.salesreturns) {
+
+        if (!returnsByDemand[r.demand]) {
+            returnsByDemand[r.demand] = [];
+        }
+
+        returnsByDemand[r.demand].push({
+            id: r.id,
+            payments: r.payments || []
+        });
+    }
+
+    const result = [];
+
+    for (const order of tree.customerorders) {
+
+        const node = {
+            id: order.id,
+            demands: []
+        };
+
+        for (const demandId of order.demands) {
+
+            node.demands.push({
+                id: demandId,
+                salesreturns:
+                    returnsByDemand[demandId] || []
+            });
+        }
+
+        result.push(node);
+    }
+
+    fs.writeFileSync(
+        'final-tree.json',
+        JSON.stringify(result, null, 2)
+    );
+
+    res.json({
+        orders: result.length
+    });
+
+});
+app.get('/treeStats', (req, res) => {
+
+    const tree = JSON.parse(
+        fs.readFileSync(
+            'final-tree.json',
+            'utf8'
+        )
+    );
+
+    let orders = tree.length;
+    let demands = 0;
+    let returns = 0;
+    let payments = 0;
+
+    for (const order of tree) {
+
+        for (const demand of order.demands) {
+
+            demands++;
+
+            returns += demand.salesreturns.length;
+
+            for (const sr of demand.salesreturns) {
+                payments += sr.payments.length;
+            }
+        }
+    }
+
+    res.json({
+        orders,
+        demands,
+        returns,
+        payments
+    });
+
+});
+app.get('/finalSample', (req, res) => {
+
+    const tree = JSON.parse(
+        fs.readFileSync(
+            'final-tree.json',
+            'utf8'
+        )
+    );
+
+    res.json(tree.slice(0,5));
+
+});
+app.get('/returnDemandCheck', (req, res) => {
+
+    const tree = JSON.parse(
+        fs.readFileSync(
+            'tree-01a94a08-956c-11ec-0a80-085a00305f3e.json',
+            'utf8'
+        )
+    );
+
+    const demandIds = new Set();
+
+    for (const order of tree.customerorders) {
+        for (const demand of order.demands) {
+            demandIds.add(demand);
+        }
+    }
+
+    const sample = tree.salesreturns.slice(0, 20).map(r => ({
+        salesreturn: r.id,
+        demand: r.demand,
+        exists: demandIds.has(r.demand)
+    }));
+
+    res.json(sample);
+
+});
+app.get('/debugDemand', (req, res) => {
+
+    const tree = JSON.parse(
+        fs.readFileSync(
+            'tree-01a94a08-956c-11ec-0a80-085a00305f3e.json',
+            'utf8'
+        )
+    );
+
+    const firstReturn = tree.salesreturns[0];
+
+    const foundOrder = tree.customerorders.find(
+        order => order.demands.includes(firstReturn.demand)
+    );
+
+    res.json({
+        returnDemand: firstReturn.demand,
+        foundOrder
+    });
+
+});
+
+app.get('/missingDemands', (req, res) => {
+    const tree = JSON.parse(
+        fs.readFileSync(
+            'tree-01a94a08-956c-11ec-0a80-085a00305f3e.json',
+            'utf8'
+        )
+    );
+
+    const fromOrders = new Set();
+
+    for (const order of tree.customerorders) {
+        for (const demandId of order.demands) {
+            fromOrders.add(demandId);
+        }
+    }
+
+    const missing = tree.demands.filter(
+        d => !fromOrders.has(d.id)
+    );
+
+    res.json({
+        count: missing.length,
+        sample: missing.slice(0,20)
+    });
+
+});
+app.get('/orphanReturns', (req, res) => {
+
+    const tree = JSON.parse(
+        fs.readFileSync(
+            'tree-01a94a08-956c-11ec-0a80-085a00305f3e.json',
+            'utf8'
+        )
+    );
+
+    const demandIdsWithOrder = new Set(
+        tree.demands
+            .filter(d => d.customerOrder)
+            .map(d => d.id)
+    );
+
+    const orphanReturns = tree.salesreturns.filter(
+        r => !demandIdsWithOrder.has(r.demand)
+    );
+
+    res.json({
+        count: orphanReturns.length,
+        orphanReturns
+    });
+
+});
+async function bulkDelete(entity, ids) {
+
+    if (!ids.length) return;
+
+    const body = ids.map(id => ({
+        meta: {
+            href:
+                `https://api.moysklad.ru/api/remap/1.2/entity/${entity}/${id}`,
+            metadataHref:
+                `https://api.moysklad.ru/api/remap/1.2/entity/${entity}/metadata`,
+            type: entity,
+            mediaType: 'application/json'
+        }
+    }));
+
+    return api.post(
+        `/entity/${entity}/delete`,
+        body
+    );
+}
+
+app.get('/inspectType/:entity', (req, res) => {
+
+    const data = JSON.parse(
+        fs.readFileSync('group-index.json','utf8')
+    );
+
+    res.json(
+        Object.keys(
+            data[req.params.entity][0]
+        )
+    );
+
+});
+
+app.get('/sampleIds', (req, res) => {
+
+    const data = JSON.parse(
+        fs.readFileSync('group-index.json', 'utf8')
+    );
+
+    res.json({
+        supply: data.supply[0]?.id,
+        purchaseorder: data.purchaseorder[0]?.id,
+        invoicein: data.invoicein[0]?.id,
+        invoiceout: data.invoiceout[0]?.id
+    });
+
+});
+app.get('/buildDeletePlan', async (req, res) => {
+
+  const data = JSON.parse(
+    fs.readFileSync(
+      'group-index.json',
+      'utf8'
+    )
+  );
+
+  const plan = {
+    paymentout: [],
+    paymentin: [],
+    salesreturn: [],
+    invoiceout: [],
+    invoicein: [],
+    demand: [],
+    supply: [],
+    purchaseorder: [],
+    customerorder: []
+  };
+
+  const paymentins = new Set();
+  const paymentouts = new Set();
+
+  // invoiceout -> payments
+  for (const invoice of data.invoiceout) {
+
+    for (const payment of invoice.payments || []) {
+
+      const href = payment.meta.href;
+      const id = href.split('/').pop();
+
+      if (href.includes('/paymentin/')) {
+        paymentins.add(id);
+      }
+
+      if (href.includes('/paymentout/')) {
+        paymentouts.add(id);
+      }
+    }
+  }
+
+  // invoicein -> payments
+  for (const invoice of data.invoicein) {
+
+    for (const payment of invoice.payments || []) {
+
+      const href = payment.meta.href;
+      const id = href.split('/').pop();
+
+      if (href.includes('/paymentin/')) {
+        paymentins.add(id);
+      }
+
+      if (href.includes('/paymentout/')) {
+        paymentouts.add(id);
+      }
+    }
+  }
+
+  plan.paymentin = [...paymentins];
+  plan.paymentout = [...paymentouts];
+
+  plan.salesreturn =
+    data.salesreturn.map(x => x.id);
+
+  plan.invoiceout =
+    data.invoiceout.map(x => x.id);
+
+  plan.invoicein =
+    data.invoicein.map(x => x.id);
+
+  plan.demand =
+    data.demand.map(x => x.id);
+
+  plan.supply =
+    data.supply.map(x => x.id);
+
+  plan.purchaseorder =
+    data.purchaseorder.map(x => x.id);
+
+  plan.customerorder =
+    data.customerorder.map(x => x.id);
+
+  fs.writeFileSync(
+    'delete-plan.json',
+    JSON.stringify(
+      plan,
+      null,
+      2
+    )
+  );
+
+  res.json({
+    paymentin: plan.paymentin.length,
+    paymentout: plan.paymentout.length,
+    salesreturn: plan.salesreturn.length,
+    invoiceout: plan.invoiceout.length,
+    invoicein: plan.invoicein.length,
+    demand: plan.demand.length,
+    supply: plan.supply.length,
+    purchaseorder: plan.purchaseorder.length,
+    customerorder: plan.customerorder.length
+  });
+
+});
+
+app.get('/deletePlanSample', (req, res) => {
+
+    const plan = JSON.parse(
+        fs.readFileSync(
+            'delete-plan.json',
+            'utf8'
+        )
+    );
+
+    res.json({
+        paymentout: plan.paymentout.slice(0, 5),
+        salesreturn: plan.salesreturn.slice(0, 5),
+        invoiceout: plan.invoiceout.slice(0, 5),
+        invoicein: plan.invoicein.slice(0, 5),
+        demand: plan.demand.slice(0, 5),
+        supply: plan.supply.slice(0, 5),
+        purchaseorder: plan.purchaseorder.slice(0, 5),
+        customerorder: plan.customerorder.slice(0, 5)
+    });
+
+});
+async function deleteBatch(entity, ids) {
+  const payload = ids.map(id => ({
+    meta: {
+      href: `https://api.moysklad.ru/api/remap/1.2/entity/${entity}/${id}`,
+      metadataHref: `https://api.moysklad.ru/api/remap/1.2/entity/${entity}/metadata`,
+      type: entity,
+      mediaType: 'application/json'
+    }
+  }));
+
+  try {
+    const response = await api.post(
+      `/entity/${entity}/delete`,
+      payload
+    );
+
+    return response.data;
+
+  } catch (e) {
+  throw e;
+}
+}
+app.get('/deleteOneTest', async (req, res) => {
+
+    const plan = JSON.parse(
+        fs.readFileSync('delete-plan.json', 'utf8')
+    );
+
+    const firstPayment = plan.paymentout[0];
+
+    const result = await deleteBatch(
+        'paymentout',
+        [firstPayment]
+    );
+
+    res.json(result);
+
+});
+
+
+app.get('/deleteGroupDocs', async (req, res) => {
+
+    const order = [
+  'paymentin',
+  'paymentout',
+
+  'salesreturn',
+
+  'invoiceout',
+  'invoicein',
+
+  'demand',
+  'supply',
+
+  'purchaseorder',
+
+  'customerorder'
+];
+
+    const result = [];
+
+    for (const entity of order) {
+
+        const plan = JSON.parse(
+            fs.readFileSync('delete-plan.json','utf8')
+        );
+
+        const ids = plan[entity] || [];
+
+        const batchSize = 100;
+
+        let deleted = 0;
+
+        for (let i = 0; i < ids.length; i += batchSize) {
+
+            const batch =
+                ids.slice(i, i + batchSize);
+
+            try {
+
+                await deleteBatch(entity, batch);
+
+                deleted += batch.length;
+
+                console.log(
+                    entity,
+                    deleted,
+                    '/',
+                    ids.length
+                );
+
+            } catch (e) {
+
+                console.error(
+                    entity,
+                    e.response?.data || e.message
+                );
+
+                return res.status(500).json({
+                    entity,
+                    deleted,
+                    error:
+                        e.response?.data || e.message
+                });
+            }
+        }
+
+        result.push({
+            entity,
+            deleted
+        });
+    }
+
+    res.json(result);
+
+});
+app.get('/deletePlanStats', (req,res)=>{
+
+    const plan = JSON.parse(
+        fs.readFileSync('delete-plan.json','utf8')
+    );
+
+    res.json({
+        paymentout: plan.paymentout.length,
+        salesreturn: plan.salesreturn.length,
+        paymentin: plan.paymentin?.length || 0,
+        invoiceout: plan.invoiceout.length,
+        demand: plan.demand.length,
+        invoicein: plan.invoicein.length,
+        supply: plan.supply.length,
+        purchaseorder: plan.purchaseorder.length,
+        customerorder: plan.customerorder.length
+    });
+
+});
+
+app.get('/checkPayment/:id', async (req, res) => {
+  try {
+    const r = await api.get(`/entity/paymentout/${req.params.id}`);
+    res.json({
+      exists: true,
+      id: r.data.id
+    });
+  } catch (e) {
+    if (e.response?.status === 404) {
+      return res.json({
+        exists: false
+      });
+    }
+
+    res.status(500).json(e.response?.data || e.message);
+  }
+});
+
+app.get('/checkDeletePlanPayments', async (req, res) => {
+  const plan = JSON.parse(
+    fs.readFileSync('delete-plan.json', 'utf8')
+  );
+
+  let exists = [];
+  let missing = [];
+
+  for (const id of plan.paymentout) {
+    try {
+      await api.get(`/entity/paymentout/${id}`);
+      exists.push(id);
+    } catch {
+      missing.push(id);
+    }
+  }
+
+  res.json({
+    total: plan.paymentout.length,
+    exists: exists.length,
+    missing: missing.length
+  });
+});
+
+app.get('/deleteInvoiceOutTest', async (req, res) => {
+  try {
+    const result = await deleteBatch(
+      'invoiceout',
+      ['738ca21a-46d6-11ec-0a80-003900109aac']
+    );
+
+    res.json(result);
+
+  } catch (e) {
+
+    res.status(500).json({
+      status: e.response?.status,
+      data: e.response?.data
+    });
+
+  }
+});
+app.get('/invoiceOutPayments', async (req, res) => {
+  const data = JSON.parse(
+    fs.readFileSync('group-index.json', 'utf8')
+  );
+
+  const result = [];
+
+  for (const invoice of data.invoiceout) {
+
+    const full = await api.get(
+      `/entity/invoiceout/${invoice.id}`
+    );
+
+    result.push({
+      invoice: invoice.id,
+      payments: full.data.payments || []
+    });
+  }
+
+  res.json(result);
+});
+app.get('/invoicePayments', (req,res) => {
+    const data = JSON.parse(
+        fs.readFileSync('group-index.json','utf8')
+    );
+
+    const paymentins = new Set();
+
+    for(const invoice of data.invoiceout){
+        if(invoice.payments){
+            for(const p of invoice.payments){
+                paymentins.add(
+                    p.meta.href.split('/').pop()
+                );
+            }
+        }
+    }
+
+    res.json([...paymentins]);
+});
+
+app.get('/demandOrder/:id', async (req, res) => {
+  const r = await api.get(`/entity/demand/${req.params.id}`);
+  res.json({
+    id: r.data.id,
+    customerOrder: r.data.customerOrder || null
+  });
+});
+app.get('/deleteDemandTest', async (req, res) => {
+  try {
+    const result = await deleteBatch('demand', [
+      'e9884432-e600-11eb-0a80-01ae00049af6'
+    ]);
+
+    res.json(result);
+  } catch (e) {
+    res.status(500).json({
+      status: e.response?.status,
+      data: e.response?.data
+    });
+  }
+});
+app.get('/deletePaymentOut/:id', async (req, res) => {
+  try {
+    const result = await deleteBatch(
+      'paymentout',
+      [req.params.id]
+    );
+
+    res.json(result);
+  } catch (e) {
+    res.status(500).json({
+      status: e.response?.status,
+      data: e.response?.data
+    });
+  }
+});
+
+
+
+app.get('/count/paymentout', async (req, res) => {
+
+    const r = await api.get(
+        '/entity/paymentout',
+        {
+            params: {
+                limit: 1
+            }
+        }
+    );
+
+    res.json({
+        total: r.data.meta.size
+    });
+});
+
+
+app.get('/deleteOne/:entity/:id', async (req, res) => {
+
+  try {
+
+    const result = await deleteBatch(
+      req.params.entity,
+      [req.params.id]
+    );
+
+    res.json(result);
+
+  } catch (e) {
+
+    res.status(500).json({
+      status: e.response?.status,
+      data: e.response?.data
+    });
+
+  }
+
+});
+
+app.get('/paymentInCount', (req,res)=>{
+
+  const data = JSON.parse(
+    fs.readFileSync(
+      'group-index.json',
+      'utf8'
+    )
+  );
+
+  let invoicesWithPayments = 0;
+
+  for(const invoice of data.invoiceout){
+
+    if(invoice.payments?.length){
+      invoicesWithPayments++;
+    }
+  }
+
+res.json({
+  invoiceout: data.invoiceout.length,
+  invoicesWithPayments
+});
+});
+app.get('/inspectDemand/:id', async (req, res) => {
+
+  const r = await api.get(
+    `/entity/demand/${req.params.id}`
+  );
+
+  res.json(r.data);
+
+});
+app.get('/demandPaymentStats', (req,res)=>{
+
+  const data = JSON.parse(
+    fs.readFileSync(
+      'group-index.json',
+      'utf8'
+    )
+  );
+
+  let count = 0;
+
+  for(const demand of data.demand){
+
+    if(demand.payments?.length){
+      count++;
+    }
+  }
+
+  res.json({
+    demands: data.demand.length,
+    withPayments: count
+  });
+
+});
+
+function sleep(ms) {
+  return new Promise(resolve =>
+    setTimeout(resolve, ms)
+  );
+}
+
+const visited = new Set();
+
+async function deleteGroupWithDependencies(groupId) {
+
+  const key = `group:${groupId}`;
+
+  if (visited.has(key)) {
+    return;
+  }
+
+  visited.add(key);
+
+  while (true) {
+
+    try {
+
+      await api.delete(
+        `/entity/productfolder/${groupId}`
+      );
+
+      console.log(
+        'GROUP DELETED',
+        groupId
+      );
+
+      return;
+
+    } catch (e) {
+
+      const error =
+        e.response?.data?.errors?.[0];
+
+      if (!error) {
+        throw e;
+      }
+
+      const code = error.code;
+
+      // уже удалена
+      if (code === 1021) {
+
+        console.log(
+          'GROUP ALREADY DELETED',
+          groupId
+        );
+
+        return;
+      }
+
+      // rate limit
+      if (code === 1049) {
+
+        console.log(
+          'RATE LIMIT GROUP',
+          groupId
+        );
+
+        await sleep(2000);
+
+        continue;
+      }
+
+      // есть зависимости
+      if (code === 1028) {
+
+        const deps =
+          error.dependencies || [];
+
+        if (!deps.length) {
+          throw e;
+        }
+
+        console.log(
+          'GROUP DEPENDENCIES',
+          groupId,
+          deps.length
+        );
+
+        for (const dep of deps) {
+
+          const depType =
+            dep.type;
+
+          const depId =
+            dep.href
+              .split('/')
+              .pop();
+
+          console.log(
+            'DELETE DEP',
+            depType,
+            depId
+          );
+
+          if (
+            depType ===
+            'productfolder'
+          ) {
+
+            await deleteGroupWithDependencies(
+              depId
+            );
+
+          } else {
+
+            await deleteWithDependencies(
+              depType,
+              depId
+            );
+          }
+        }
+
+        console.log(
+          'RETRY GROUP',
+          groupId
+        );
+
+        continue;
+      }
+
+      throw e;
+    }
+  }
+}
+
+async function deleteWithDependencies(entity, id) {
+
+  const key = `${entity}:${id}`;
+
+  if (visited.has(key)) {
+    return;
+  }
+
+  visited.add(key);
+
+  while (true) {
+
+    try {
+
+      await deleteBatch(entity, [id]);
+
+      console.log(
+        'DELETED',
+        entity,
+        id
+      );
+
+      return;
+
+    } catch (e) {
+
+      const data = e.response?.data;
+
+      const error =
+        data?.errors?.[0] ||
+        data?.[0]?.errors?.[0];
+
+      const code = error?.code;
+
+      if (code === 1021) {
+
+        console.log(
+          'ALREADY DELETED',
+          entity,
+          id
+        );
+
+        return;
+      }
+
+      if (code === 1049) {
+
+        console.log(
+          'RATE LIMIT',
+          entity,
+          id
+        );
+
+        await sleep(2000);
+
+        continue;
+      }
+
+      if (code !== 1028) {
+        throw e;
+      }
+
+      const deps =
+        error.dependencies || [];
+if (!deps.length) {
+    throw e;
+}
+      console.log(
+        'DEPENDENCIES',
+        entity,
+        id,
+        deps.length
+      );
+
+      for (const dep of deps) {
+
+        const depId =
+          dep.href.split('/').pop();
+
+        console.log(
+          'DELETE DEP',
+          dep.type,
+          depId
+        );
+
+        await deleteWithDependencies(
+          dep.type,
+          depId
+        );
+      }
+
+      console.log(
+        'RETRY',
+        entity,
+        id
+      );
+    }
+  }
+}
+app.get('/deleteEntity/:entity', async (req, res) => {
+
+  async function deleteOneWithRetry(entity, id) {
+
+    while (true) {
+
+      try {
+
+        await deleteWithDependencies(
+  entity,
+  id
+);
+
+        return;
+
+      }  catch (e) {
+
+  const code =
+    e.response?.data?.errors?.[0]?.code ||
+    e.response?.data?.[0]?.errors?.[0]?.code;
+
+  if (code === 1049) {
+
+    console.log('RATE LIMIT', id);
+
+    await sleep(2000);
+
+    continue;
+  }
+
+  if (
+    code === 1021 ||
+    code === 3007
+  ) {
+
+    console.log('SKIP', id, code);
+console.log(
+  JSON.stringify(
+    e.response?.data,
+    null,
+    2
+  )
+);
+    return;
+  }
+
+  throw e;
+}
+    }
+  }
+
+  const entity = req.params.entity;
+
+  const plan = JSON.parse(
+    fs.readFileSync('delete-plan.json', 'utf8')
+  );
+
+  const ids = plan[entity] || [];
+
+  let deleted = 0;
+
+  for (const id of ids) {
+
+    try {
+
+      await deleteOneWithRetry(
+        entity,
+        id
+      );
+
+      deleted++;
+
+    } catch (e) {
+
+      const errors = e.response?.data;
+
+      if (
+        errors?.[0]?.errors?.[0]?.code === 1021
+      ) {
+        console.log('MISSING', id);
+        continue;
+      }
+
+      console.log('FAILED', id);
+
+      return res.json({
+        id,
+        error: errors
+      });
+    }
+  }
+
+  res.json({
+    entity,
+    deleted
+  });
+
+});
+
+
+app.get('/rawStats', (req,res)=>{
+  const data = JSON.parse(
+    fs.readFileSync('group-index.json','utf8')
+  );
+
+  res.json({
+    customerorder: data.customerorder.length,
+    demand: data.demand.length,
+    salesreturn: data.salesreturn.length,
+    invoiceout: data.invoiceout.length,
+    invoicein: data.invoicein.length,
+    supply: data.supply.length,
+    purchaseorder: data.purchaseorder.length
+  });
+});
+app.get('/inspectPaymentIn/:id', async (req, res) => {
+  try {
+
+    const response = await api.get(
+      `/entity/paymentin/${req.params.id}`
+    );
+
+    res.json(response.data);
+
+  } catch (e) {
+
+    res.json(
+      e.response?.data || e.message
+    );
+
+  }
+});
+app.get('/checkFields', (req, res) => {
+
+  const data = JSON.parse(
+    fs.readFileSync(
+      'group-index.json',
+      'utf8'
+    )
+  );
+
+  res.json({
+    customerorder: Object.keys(data.customerorder[0] || {}),
+    demand: Object.keys(data.demand[0] || {}),
+    invoiceout: Object.keys(data.invoiceout[0] || {}),
+    invoicein: Object.keys(data.invoicein[0] || {}),
+    supply: Object.keys(data.supply[0] || {})
+  });
+
+});
+app.get('/existsDemand/:id', async (req, res) => {
+
+  const data = JSON.parse(
+    fs.readFileSync('group-index.json','utf8')
+  );
+
+  const found = data.demand.find(
+    x => x.id === req.params.id
+  );
+
+  res.json({
+    existsInIndex: !!found
+  });
+
+});
+app.get('/countPayments', async (req, res) => {
+
+  const paymentIn = await api.get(
+    '/entity/paymentin?limit=1'
+  );
+
+  const paymentOut = await api.get(
+    '/entity/paymentout?limit=1'
+  );
+
+  res.json({
+    paymentin: paymentIn.data.meta.size,
+    paymentout: paymentOut.data.meta.size
+  });
+
+});
+app.get('/buildPaymentinPlan', async (req, res) => {
+
+  const paymentins = await getAll('paymentin');
+
+  const ids = paymentins.map(x => x.id);
+
+  fs.writeFileSync(
+    'paymentin-plan.json',
+    JSON.stringify(ids, null, 2)
+  );
+
+  res.json({
+    total: ids.length
+  });
+
+});
+app.get('/findPaymentinsForDemand/:id', async (req, res) => {
+
+  const demandId = req.params.id;
+
+  const paymentins = await getAll('paymentin');
+
+  const result = [];
+
+  for (const p of paymentins) {
+
+    const full = await api.get(
+      `/entity/paymentin/${p.id}`
+    );
+
+    const found =
+      (full.data.operations || []).some(
+        op =>
+          op.meta?.href?.includes(
+            `/demand/${demandId}`
+          )
+      );
+
+    if (found) {
+      result.push(p.id);
+    }
+  }
+
+  res.json({
+    demandId,
+    count: result.length,
+    paymentins: result
+  });
+
+});
+app.get('/buildPaymentinIndex', async (req, res) => {
+
+  const index = {};
+
+  let offset = 0;
+  const limit = 1000;
+
+  let processed = 0;
+
+  while (true) {
+
+    const r = await api.get(
+      `/entity/paymentin?limit=${limit}&offset=${offset}`
+    );
+
+    for (const payment of r.data.rows) {
+
+      try {
+
+        const full = await api.get(
+          `/entity/paymentin/${payment.id}`
+        );
+
+        for (const op of full.data.operations || []) {
+
+          const href = op.meta?.href;
+
+          if (!href) {
+            continue;
+          }
+
+          const operationId =
+            href.split('/').pop();
+
+          if (!index[operationId]) {
+            index[operationId] = [];
+          }
+
+          index[operationId].push(
+            payment.id
+          );
+        }
+
+      } catch (e) {
+
+        console.log(
+          'paymentin error',
+          payment.id
+        );
+      }
+
+      processed++;
+
+      if (processed % 1000 === 0) {
+
+        console.log(
+          'processed',
+          processed
+        );
+      }
+    }
+
+    if (
+      offset + r.data.rows.length >=
+      r.data.meta.size
+    ) {
+      break;
+    }
+
+    offset += limit;
+  }
+
+  fs.writeFileSync(
+    'paymentin-index.json',
+    JSON.stringify(
+      index,
+      null,
+      2
+    )
+  );
+
+  res.json({
+    indexedObjects:
+      Object.keys(index).length,
+    processedPayments:
+      processed
+  });
+
+});
+app.get('/paymentinSample', async (req, res) => {
+
+  const r = await api.get(
+    '/entity/paymentin?limit=1'
+  );
+
+  res.json(r.data.rows[0]);
+
+});
+app.get('/paymentinFields', async (req, res) => {
+
+  const r = await api.get(
+    '/entity/paymentin?limit=1'
+  );
+
+  res.json(
+    Object.keys(
+      r.data.rows[0]
+    )
+  );
+
+});
+app.get('/buildPaymentinPlanByGroup', async (req, res) => {
+
+  const data = JSON.parse(
+    fs.readFileSync(
+      'group-index.json',
+      'utf8'
+    )
+  );
+
+  const demandIds = new Set(
+    data.demand.map(x => x.id)
+  );
+
+  const paymentins = await getAll(
+    'paymentin'
+  );
+
+  const result = [];
+
+  for (const payment of paymentins) {
+
+    const operations =
+      payment.operations || [];
+
+    const linked = operations.some(op => {
+
+      const href =
+        op.meta?.href || '';
+
+      if (!href.includes('/demand/')) {
+        return false;
+      }
+
+      const demandId =
+        href.split('/').pop();
+
+      return demandIds.has(
+        demandId
+      );
+    });
+
+    if (linked) {
+      result.push(payment.id);
+    }
+  }
+
+  fs.writeFileSync(
+    'paymentin-plan.json',
+    JSON.stringify(
+      result,
+      null,
+      2
+    )
+  );
+
+  res.json({
+    totalPaymentins:
+      paymentins.length,
+
+    found:
+      result.length
+  });
+
+});
+app.get('/paymentinPlanStats', (req, res) => {
+
+  const ids = JSON.parse(
+    fs.readFileSync(
+      'paymentin-plan.json',
+      'utf8'
+    )
+  );
+
+  res.json({
+    total: ids.length
+  });
+
+});
+app.get('/paymentinRawSample', async (req, res) => {
+
+  const r = await api.get(
+    '/entity/paymentin?limit=1'
+  );
+
+  res.json(r.data.rows[0]);
+
+});
+app.get('/deleteFoundPaymentins', async (req, res) => {
+
+  const plan = JSON.parse(
+    fs.readFileSync('paymentin-plan.json', 'utf8')
+  );
+
+  const batchSize = 100;
+
+  let deleted = 0;
+
+  for (let i = 0; i < plan.length; i += batchSize) {
+
+    const batch = plan.slice(i, i + batchSize);
+
+    try {
+      await deleteBatch('paymentin', batch);
+
+      deleted += batch.length;
+
+      console.log(`paymentin deleted: ${deleted}/${plan.length}`);
+
+    } catch (e) {
+
+      console.error('ERROR batch:', e.response?.data || e.message);
+
+      return res.status(500).json({
+        deleted,
+        error: e.response?.data || e.message
+      });
+    }
+  }
+
+  res.json({
+    total: plan.length,
+    deleted
+  });
+});
+app.get('/buildGlobalPaymentIndex', async (req, res) => {
+
+  const paymentinIndex = {};
+  const paymentoutIndex = {};
+
+  async function build(entity, target) {
+
+    let offset = 0;
+    const limit = 1000;
+
+    while (true) {
+
+      const r = await api.get(
+        `/entity/${entity}?limit=${limit}&offset=${offset}`
+      );
+
+      for (const doc of r.data.rows) {
+
+        if (!doc.operations) continue;
+
+        for (const op of doc.operations) {
+
+          const href = op.meta?.href || '';
+
+          const id = href.split('/').pop();
+
+          if (!id) continue;
+
+          if (!target[id]) {
+            target[id] = [];
+          }
+
+          target[id].push(doc.id);
+        }
+      }
+
+      console.log(
+        entity,
+        offset + r.data.rows.length,
+        '/',
+        r.data.meta.size
+      );
+
+      if (
+        offset + r.data.rows.length >=
+        r.data.meta.size
+      ) {
+        break;
+      }
+
+      offset += limit;
+    }
+  }
+
+  await build('paymentin', paymentinIndex);
+  await build('paymentout', paymentoutIndex);
+
+  fs.writeFileSync(
+    'paymentin-index.json',
+    JSON.stringify(paymentinIndex)
+  );
+
+  fs.writeFileSync(
+    'paymentout-index.json',
+    JSON.stringify(paymentoutIndex)
+  );
+
+  res.json({
+    paymentin:
+      Object.keys(paymentinIndex).length,
+
+    paymentout:
+      Object.keys(paymentoutIndex).length
+  });
+
+});
+app.get('/buildPaymentinPlanByGroup/:groupId', (req, res) => {
+
+  const data = JSON.parse(
+    fs.readFileSync(
+      'group-index.json',
+      'utf8'
+    )
+  );
+
+  const paymentIndex = JSON.parse(
+    fs.readFileSync(
+      'paymentin-index.json',
+      'utf8'
+    )
+  );
+
+  const paymentins = new Set();
+
+  for (const demand of data.demand) {
+
+    const ids =
+      paymentIndex[demand.id] || [];
+
+    for (const id of ids) {
+      paymentins.add(id);
+    }
+  }
+
+  const result = [...paymentins];
+
+  fs.writeFileSync(
+    'paymentin-plan.json',
+    JSON.stringify(
+      result,
+      null,
+      2
+    )
+  );
+
+  res.json({
+    paymentins: result.length
+  });
+
+});
+app.get('/deletePaymentinPlan', async (req, res) => {
+
+  const ids = JSON.parse(
+    fs.readFileSync(
+      'paymentin-plan.json',
+      'utf8'
+    )
+  );
+
+  let deleted = 0;
+
+  for (let i = 0; i < ids.length; i += 100) {
+
+    const batch =
+      ids.slice(i, i + 100);
+
+    await deleteBatch(
+      'paymentin',
+      batch
+    );
+
+    deleted += batch.length;
+
+    console.log(
+      deleted,
+      '/',
+      ids.length
+    );
+  }
+
+  res.json({
+    deleted
+  });
+
+});
+app.get('/buildChinaGroups', (req, res) => {
+
+  const catalog = JSON.parse(
+    fs.readFileSync('catalog.json', 'utf8')
+  );
+
+  const groups = catalog.folders
+    .filter(x => x.pathName === 'Китай')
+    .map(x => ({
+      id: x.id,
+      name: x.name
+    }));
+
+  fs.writeFileSync(
+    'china-groups.json',
+    JSON.stringify(groups, null, 2)
+  );
+
+  res.json({
+    total: groups.length
+  });
+
+});
+
+app.get('/chinaGroupsSample', (req, res) => {
+
+  const groups = JSON.parse(
+    fs.readFileSync(
+      'china-groups.json',
+      'utf8'
+    )
+  );
+
+  res.json({
+    total: groups.length,
+    sample: groups.slice(0, 20)
+  });
+
+});
+app.get('/chinaStats', async (req, res) => {
+
+  const groups = JSON.parse(
+    fs.readFileSync('china-groups.json', 'utf8')
+  );
+
+  const totals = {
+    customerorder: 0,
+    demand: 0,
+    salesreturn: 0,
+    invoiceout: 0,
+    invoicein: 0,
+    supply: 0,
+    purchaseorder: 0
+  };
+
+  for (const group of groups) {
+
+    const href =
+      `https://api.moysklad.ru/api/remap/1.2/entity/productfolder/${group.id}`;
+
+    for (const entity of Object.keys(totals)) {
+
+      try {
+
+        const r = await api.get(
+          `/entity/${entity}?limit=1&filter=assortment=${encodeURIComponent(href)}`
+        );
+
+        totals[entity] += r.data.meta.size;
+
+      } catch {}
+    }
+  }
+
+  res.json(totals);
+
+});
+app.get('/buildDeletePlanForGroup/:groupId', async (req, res) => {
+
+  const groupId = req.params.groupId;
+
+  const href =
+    `https://api.moysklad.ru/api/remap/1.2/entity/productfolder/${groupId}`;
+
+  const entities = [
+    'customerorder',
+    'demand',
+    'salesreturn',
+    'invoiceout',
+    'invoicein',
+    'supply',
+    'purchaseorder'
+  ];
+
+  const data = {};
+
+  for (const entity of entities) {
+
+    let offset = 0;
+    const rows = [];
+
+    while (true) {
+
+      const r = await api.get(
+        `/entity/${entity}?limit=1000&offset=${offset}&filter=assortment=${encodeURIComponent(href)}`
+      );
+
+      rows.push(...r.data.rows);
+
+      if (rows.length >= r.data.meta.size) {
+        break;
+      }
+
+      offset += 1000;
+    }
+
+    data[entity] = rows;
+
+    console.log(
+      entity,
+      rows.length
+    );
+  }
+
+  const paymentInIndex = JSON.parse(
+    fs.readFileSync(
+      'paymentin-index.json',
+      'utf8'
+    )
+  );
+
+  const paymentOutIndex = JSON.parse(
+    fs.readFileSync(
+      'paymentout-index.json',
+      'utf8'
+    )
+  );
+
+  const paymentins = new Set();
+  const paymentouts = new Set();
+
+  function collect(index, ids, target) {
+
+    for (const id of ids) {
+
+      const payments =
+        index[id] || [];
+
+      for (const paymentId of payments) {
+        target.add(paymentId);
+      }
+    }
+  }
+
+  collect(
+    paymentInIndex,
+    data.customerorder.map(x => x.id),
+    paymentins
+  );
+
+  collect(
+    paymentInIndex,
+    data.invoiceout.map(x => x.id),
+    paymentins
+  );
+
+  collect(
+    paymentInIndex,
+    data.demand.map(x => x.id),
+    paymentins
+  );
+
+  collect(
+    paymentOutIndex,
+    data.salesreturn.map(x => x.id),
+    paymentouts
+  );
+
+  collect(
+    paymentOutIndex,
+    data.invoicein.map(x => x.id),
+    paymentouts
+  );
+
+  collect(
+    paymentOutIndex,
+    data.supply.map(x => x.id),
+    paymentouts
+  );
+
+  const plan = {
+
+    paymentin:
+      [...paymentins],
+
+    paymentout:
+      [...paymentouts],
+
+    salesreturn:
+      data.salesreturn.map(x => x.id),
+
+    invoiceout:
+      data.invoiceout.map(x => x.id),
+
+    invoicein:
+      data.invoicein.map(x => x.id),
+
+    demand:
+      data.demand.map(x => x.id),
+
+    supply:
+      data.supply.map(x => x.id),
+
+    purchaseorder:
+      data.purchaseorder.map(x => x.id),
+
+    customerorder:
+      data.customerorder.map(x => x.id)
+  };
+
+  fs.writeFileSync(
+    `plan-${groupId}.json`,
+    JSON.stringify(
+      plan,
+      null,
+      2
+    )
+  );
+
+  res.json({
+    paymentin: plan.paymentin.length,
+    paymentout: plan.paymentout.length,
+    salesreturn: plan.salesreturn.length,
+    invoiceout: plan.invoiceout.length,
+    invoicein: plan.invoicein.length,
+    demand: plan.demand.length,
+    supply: plan.supply.length,
+    purchaseorder: plan.purchaseorder.length,
+    customerorder: plan.customerorder.length
+  });
+
+});
+app.get('/paymentinIndexSample', (req, res) => {
+
+  const index = JSON.parse(
+    fs.readFileSync(
+      'paymentin-index.json',
+      'utf8'
+    )
+  );
+
+  const firstKey =
+    Object.keys(index)[0];
+
+  res.json({
+    firstKey,
+    value: index[firstKey]
+  });
+
+});
+app.get('/checkDemandsInPaymentIndex/:groupId', async (req, res) => {
+
+  const groupId = req.params.groupId;
+
+  const data = JSON.parse(
+    fs.readFileSync('group-index.json', 'utf8')
+  );
+
+  const paymentIndex = JSON.parse(
+    fs.readFileSync('paymentin-index.json', 'utf8')
+  );
+
+  let found = 0;
+
+  for (const demand of data.demand) {
+
+    if (paymentIndex[demand.id]) {
+      found++;
+    }
+  }
+
+  res.json({
+    demands: data.demand.length,
+    demandsWithPaymentin: found
+  });
+
+});
+app.get('/buildDeletePlansForChina', async (req, res) => {
+
+  const groups = JSON.parse(
+    fs.readFileSync(
+      'china-groups.json',
+      'utf8'
+    )
+  );
+
+  const summary = [];
+
+  for (const group of groups) {
+
+    try {
+
+      const plan =
+        await buildPlanForGroup(
+          group.id
+        );
+
+      fs.writeFileSync(
+        `plan-${group.id}.json`,
+        JSON.stringify(
+          plan,
+          null,
+          2
+        )
+      );
+
+      summary.push({
+        id: group.id,
+        name: group.name,
+
+        paymentin:
+          plan.paymentin.length,
+
+        paymentout:
+          plan.paymentout.length,
+
+        salesreturn:
+          plan.salesreturn.length,
+
+        invoiceout:
+          plan.invoiceout.length,
+
+        invoicein:
+          plan.invoicein.length,
+
+        demand:
+          plan.demand.length,
+
+        supply:
+          plan.supply.length,
+
+        purchaseorder:
+          plan.purchaseorder.length,
+
+        customerorder:
+          plan.customerorder.length
+      });
+
+      console.log(
+        'PLAN',
+        group.name
+      );
+
+    } catch (e) {
+
+      console.log(
+        'FAILED',
+        group.name
+      );
+
+      summary.push({
+        id: group.id,
+        name: group.name,
+        error:
+          e.response?.data ||
+          e.message
+      });
+    }
+  }
+
+  fs.writeFileSync(
+    'china-delete-summary.json',
+    JSON.stringify(
+      summary,
+      null,
+      2
+    )
+  );
+
+  res.json({
+    groups:
+      groups.length
+  });
+
+});
+app.get('/deleteEntityFromPlan/:groupId/:entity', async (req, res) => {
+ visited.clear();
+  const { groupId, entity } = req.params;
+
+  const plan = JSON.parse(
+    fs.readFileSync(
+      `plan-${groupId}.json`,
+      'utf8'
+    )
+  );
+
+  const ids = plan[entity] || [];
+
+  let deleted = 0;
+
+  for (const id of ids) {
+
+    try {
+
+     await deleteWithDependencies(
+  entity,
+  id
+);
+
+      deleted++;
+
+    } catch (e) {
+
+      return res.status(500).json({
+        id,
+        error: e.response?.data || e.message
+      });
+    }
+  }
+
+  res.json({
+    entity,
+    deleted
+  });
+
+});
+app.get('/deleteGroupPaymentins/:groupId', async (req, res) => {
+
+  const groupId = req.params.groupId;
+
+  const plan = JSON.parse(
+    fs.readFileSync(
+      `plan-${groupId}.json`,
+      'utf8'
+    )
+  );
+
+  const ids = plan.paymentin || [];
+
+  let deleted = 0;
+
+  const batchSize = 100;
+
+  for (let i = 0; i < ids.length; i += batchSize) {
+
+    const batch =
+      ids.slice(i, i + batchSize);
+
+    try {
+
+      const started = Date.now();
+
+      await deleteBatch(
+        'paymentin',
+        batch
+      );
+
+      console.log(
+        'paymentin batch time',
+        Date.now() - started,
+        'ms'
+      );
+
+      deleted += batch.length;
+
+      console.log(
+        `paymentin ${deleted}/${ids.length}`
+      );
+
+    } catch (e) {
+
+      const errors =
+        e.response?.data || [];
+
+      const allMissing =
+        Array.isArray(errors) &&
+        errors.length > 0 &&
+        errors.every(
+          x =>
+            x.errors?.[0]?.code === 1021
+        );
+
+      if (allMissing) {
+
+        deleted += batch.length;
+
+        console.log(
+          `paymentin: batch already deleted ${deleted}/${ids.length}`
+        );
+
+        continue;
+      }
+
+      console.log(
+        'paymentin batch failed, switching to single delete'
+      );
+
+      for (const id of batch) {
+
+        try {
+
+          await deleteBatch(
+            'paymentin',
+            [id]
+          );
+
+          deleted++;
+
+        } catch (e2) {
+
+          const code =
+            e2.response?.data?.errors?.[0]?.code ||
+            e2.response?.data?.[0]?.errors?.[0]?.code;
+
+          if (code === 1021) {
+
+            deleted++;
+
+            continue;
+          }
+
+          if (code === 3007) {
+
+            console.log(
+              'SKIP 3007',
+              id
+            );
+
+            deleted++;
+
+            continue;
+          }
+
+          if (code === 1049) {
+
+            console.log(
+              'RATE LIMIT',
+              id
+            );
+
+            await sleep(3000);
+
+            try {
+
+              await deleteBatch(
+                'paymentin',
+                [id]
+              );
+
+              deleted++;
+
+              continue;
+
+            } catch (retryError) {
+
+              return res.status(500).json({
+                deleted,
+                failed: id,
+                error:
+                  retryError.response?.data ||
+                  retryError.message
+              });
+            }
+          }
+
+          return res.status(500).json({
+            deleted,
+            failed: id,
+            error:
+              e2.response?.data ||
+              e2.message
+          });
+        }
+      }
+    }
+  }
+
+  res.json({
+    total: ids.length,
+    deleted
+  });
+
+});
+
+
+app.get('/deleteGroupDemands/:groupId', async (req, res) => {
+
+  const groupId = req.params.groupId;
+
+  const plan = JSON.parse(
+    fs.readFileSync(
+      `plan-${groupId}.json`,
+      'utf8'
+    )
+  );
+
+  const ids = plan.demand || [];
+
+  let deleted = 0;
+
+  const batchSize = 100;
+
+  for (let i = 0; i < ids.length; i += batchSize) {
+
+    const batch =
+      ids.slice(i, i + batchSize);
+
+    try {
+
+      const started = Date.now();
+
+      await deleteBatch(
+        'demand',
+        batch
+      );
+
+      console.log(
+        'demand batch time',
+        Date.now() - started,
+        'ms'
+      );
+
+      deleted += batch.length;
+
+      console.log(
+        `demand ${deleted}/${ids.length}`
+      );
+
+    } catch (e) {
+
+      const errors =
+        e.response?.data || [];
+
+      const allMissing =
+        Array.isArray(errors) &&
+        errors.length > 0 &&
+        errors.every(
+          x => x.errors?.[0]?.code === 1021
+        );
+
+      if (allMissing) {
+
+        deleted += batch.length;
+
+        console.log(
+          `demand: batch already deleted ${deleted}/${ids.length}`
+        );
+
+        continue;
+      }
+
+      console.log(
+        'demand batch failed, switching to single delete'
+      );
+
+      for (const id of batch) {
+
+        try {
+
+          await deleteBatch(
+            'demand',
+            [id]
+          );
+
+          deleted++;
+
+        } catch (e2) {
+
+          const code =
+            e2.response?.data?.errors?.[0]?.code ||
+            e2.response?.data?.[0]?.errors?.[0]?.code;
+
+          if (code === 1021) {
+
+            deleted++;
+
+            continue;
+          }
+
+          if (code === 1049) {
+
+            console.log(
+              'RATE LIMIT',
+              id
+            );
+
+            await sleep(3000);
+
+            i--;
+
+            continue;
+          }
+
+          if (code === 1028) {
+
+            try {
+
+              await deleteWithDependencies(
+                'demand',
+                id
+              );
+
+              deleted++;
+
+              continue;
+
+            } catch (depError) {
+
+              return res.status(500).json({
+                deleted,
+                failed: id,
+                error:
+                  depError.response?.data ||
+                  depError.message
+              });
+            }
+          }
+
+          return res.status(500).json({
+            deleted,
+            failed: id,
+            error:
+              e2.response?.data ||
+              e2.message
+          });
+        }
+      }
+    }
+  }
+
+  res.json({
+    total: ids.length,
+    deleted
+  });
+
+});
+app.get('/deleteGroupSalesReturns/:groupId', async (req, res) => {
+
+  const plan = JSON.parse(
+    fs.readFileSync(
+      `plan-${req.params.groupId}.json`,
+      'utf8'
+    )
+  );
+
+  const ids = plan.salesreturn || [];
+
+  let deleted = 0;
+
+  for (let i = 0; i < ids.length; i += 100) {
+
+    const batch = ids.slice(i, i + 100);
+
+    await deleteBatch(
+      'salesreturn',
+      batch
+    );
+
+    deleted += batch.length;
+
+    console.log(
+      `salesreturn ${deleted}/${ids.length}`
+    );
+  }
+
+  res.json({
+    total: ids.length,
+    deleted
+  });
+
+});
+app.get('/deleteGroupSupplies/:groupId', async (req, res) => {
+
+  const groupId = req.params.groupId;
+
+  const plan = JSON.parse(
+    fs.readFileSync(
+      `plan-${groupId}.json`,
+      'utf8'
+    )
+  );
+
+  const ids = plan.supply || [];
+
+  let deleted = 0;
+
+  const batchSize = 100;
+
+  for (let i = 0; i < ids.length; i += batchSize) {
+
+    const batch =
+      ids.slice(i, i + batchSize);
+
+    try {
+
+      await deleteBatch(
+        'supply',
+        batch
+      );
+
+      deleted += batch.length;
+
+      console.log(
+        `supply ${deleted}/${ids.length}`
+      );
+
+    } catch (e) {
+
+      console.log(
+        'supply batch failed, switching to single delete'
+      );
+
+      for (const id of batch) {
+
+        try {
+
+          await deleteBatch(
+            'supply',
+            [id]
+          );
+
+          deleted++;
+
+        } catch (e2) {
+
+          const code =
+            e2.response?.data?.errors?.[0]?.code ||
+            e2.response?.data?.[0]?.errors?.[0]?.code;
+
+          if (code === 1021) {
+
+            console.log(
+              'already deleted',
+              id
+            );
+
+            continue;
+          }
+if (code === 3007) {
+
+  console.log(
+    'SKIP 3007',
+    id
+  );
+
+  continue;
+}
+          if (code === 1049) {
+
+  await sleep(3000);
+
+  try {
+
+    await deleteBatch(
+      'demand',
+      [id]
+    );
+
+    deleted++;
+
+  } catch (retryError) {
+
+    return res.status(500).json({
+      deleted,
+      failed: id,
+      error:
+        retryError.response?.data ||
+        retryError.message
+    });
+  }
+
+  continue;
+}
+
+          return res.json({
+            deleted,
+            failed: id,
+            error: e2.response?.data
+          });
+        }
+      }
+    }
+  }
+
+  res.json({
+    total: ids.length,
+    deleted
+  });
+
+});
+app.get('/deleteGroupPurchaseOrders/:groupId', async (req, res) => {
+
+  const groupId = req.params.groupId;
+
+  const plan = JSON.parse(
+    fs.readFileSync(
+      `plan-${groupId}.json`,
+      'utf8'
+    )
+  );
+
+  const ids =
+    plan.purchaseorder || [];
+
+  let deleted = 0;
+
+  for (let i = 0; i < ids.length; i += 100) {
+
+    const batch =
+      ids.slice(i, i + 100);
+
+    try {
+
+      await deleteBatch(
+        'purchaseorder',
+        batch
+      );
+
+      deleted += batch.length;
+
+      console.log(
+        `purchaseorder ${deleted}/${ids.length}`
+      );
+
+    } catch (e) {
+
+      const code =
+        e.response?.data?.errors?.[0]?.code ||
+        e.response?.data?.[0]?.errors?.[0]?.code;
+
+      if (code === 1049) {
+
+        console.log('RATE LIMIT');
+
+        await sleep(2000);
+
+        i -= 100;
+
+        continue;
+      }
+
+      console.log(
+        JSON.stringify(
+          e.response?.data,
+          null,
+          2
+        )
+      );
+
+      return res.status(500).json({
+        deleted,
+        error:
+          e.response?.data || e.message
+      });
+    }
+  }
+
+  res.json({
+    total: ids.length,
+    deleted
+  });
+
+});
+app.get('/deleteGroupCustomerOrders/:groupId', async (req, res) => {
+
+  visited.clear();
+
+  const groupId = req.params.groupId;
+
+  const plan = JSON.parse(
+    fs.readFileSync(
+      `plan-${groupId}.json`,
+      'utf8'
+    )
+  );
+
+  const ids =
+    plan.customerorder || [];
+
+  let deleted = 0;
+
+  for (const id of ids) {
+
+    try {
+
+      await deleteWithDependencies(
+        'customerorder',
+        id
+      );
+
+      deleted++;
+
+      console.log(
+        `customerorder ${deleted}/${ids.length}`
+      );
+
+    } catch (e) {
+
+      return res.status(500).json({
+        deleted,
+        failed: id,
+        error:
+          e.response?.data || e.message
+      });
+    }
+  }
+
+  res.json({
+    total: ids.length,
+    deleted
+  });
+
+});
+
+app.get('/deleteGroup/:id', async (req, res) => {
+
+  try {
+
+    visited.clear();
+
+    await deleteGroupWithDependencies(
+      req.params.id
+    );
+
+    res.json({
+      deleted: true,
+      groupId: req.params.id
+    });
+
+  } catch (e) {
+
+    console.log(
+      JSON.stringify(
+        e.response?.data,
+        null,
+        2
+      )
+    );
+
+    res.status(500).json({
+      status:
+        e.response?.status,
+
+      error:
+        e.response?.data ||
+        e.message
+    });
+  }
+});
+app.get('/deleteAllChinaGroups', async (req, res) => {
+
+  const groups = JSON.parse(
+    fs.readFileSync(
+      'china-groups.json',
+      'utf8'
+    )
+  );
+
+  const deleted = [];
+  const failed = [];
+
+  for (const group of groups) {
+
+    try {
+
+      await api.delete(
+        `/entity/productfolder/${group.id}`
+      );
+
+      deleted.push({
+        id: group.id,
+        name: group.name
+      });
+
+      console.log(
+        'DELETED GROUP',
+        group.name
+      );
+
+      await sleep(300);
+
+    } catch (e) {
+
+      console.log(
+        'FAILED GROUP',
+        group.name
+      );
+
+      failed.push({
+        id: group.id,
+        name: group.name,
+        error:
+          e.response?.data || e.message
+      });
+    }
+  }
+
+  res.json({
+    total: groups.length,
+    deleted: deleted.length,
+    failed: failed.length,
+    failedGroups: failed
+  });
+
+});
+app.get('/paymentoutIndexSample', (req, res) => {
+
+  const index = JSON.parse(
+    fs.readFileSync(
+      'paymentout-index.json',
+      'utf8'
+    )
+  );
+
+  const firstKey = Object.keys(index)[0];
+
+  res.json({
+    firstKey,
+    value: index[firstKey]
+  });
+
+});
+app.get('/findCustomerOrderPayments', async (req, res) => {
+
+  let offset = 0;
+  const limit = 1000;
+
+  const found = [];
+
+  while (true) {
+
+    const r = await api.get(
+      `/entity/paymentin?limit=${limit}&offset=${offset}`
+    );
+
+    for (const payment of r.data.rows) {
+
+      try {
+
+        const full = await api.get(
+          `/entity/paymentin/${payment.id}`
+        );
+
+        const hasOrder =
+          (full.data.operations || []).some(
+            op => op.meta?.type === 'customerorder'
+          );
+
+        if (hasOrder) {
+
+          found.push({
+            paymentin: payment.id
+          });
+
+          if (found.length >= 20) {
+            return res.json(found);
+          }
+        }
+
+      } catch {}
+    }
+
+    if (
+      offset + r.data.rows.length >=
+      r.data.meta.size
+    ) {
+      break;
+    }
+
+    offset += limit;
+  }
+
+  res.json(found);
+});
+app.get('/deleteGroupByPlan/:groupId', async (req, res) => {
+
+  visited.clear();
+
+  const groupId = req.params.groupId;
+
+  const plan = JSON.parse(
+    fs.readFileSync(
+      `plan-${groupId}.json`,
+      'utf8'
+    )
+  );
+
+  const order = [
+    'paymentin',
+    'paymentout',
+    'salesreturn',
+    'invoiceout',
+    'invoicein',
+    'demand',
+    'supply',
+    'purchaseorder',
+    'customerorder'
+  ];
+
+  const result = [];
+
+  for (const entity of order) {
+
+    const ids = plan[entity] || [];
+
+    let deleted = 0;
+
+    console.log(
+      `START ${entity}: ${ids.length}`
+    );
+
+    for (let i = 0; i < ids.length; i += 100) {
+
+      const batch =
+        ids.slice(i, i + 100);
+
+      try {
+
+        await deleteBatch(
+          entity,
+          batch
+        );
+
+        deleted += batch.length;
+
+      } catch (e) {
+
+  const errors =
+    e.response?.data || [];
+
+  const onlyIgnorable =
+  Array.isArray(errors) &&
+  errors.length > 0 &&
+  errors.every(item => {
+
+    if (item.info) {
+      return true;
+    }
+
+    const code =
+      item.errors?.[0]?.code;
+
+    return code === 1021;
+  });
+const codes = errors.map(
+  x => x.errors?.[0]?.code
+).filter(Boolean);
+
+console.log(
+  'ERROR CODES',
+  [...new Set(codes)]
+);
+if (onlyIgnorable) {
+
+  deleted += batch.length;
+
+  console.log(
+    `paymentin: batch processed ${deleted}/${ids.length}`
+  );
+
+  continue;
+}
+
+  console.log(
+    `${entity}: batch failed -> single delete`
+  );
+
+  for (const id of batch) {
+
+    try {
+
+      await deleteBatch(
+        entity,
+        [id]
+      );
+
+      deleted++;
+
+    } catch (e2) {
+
+      const code =
+        e2.response?.data?.errors?.[0]?.code ||
+        e2.response?.data?.[0]?.errors?.[0]?.code;
+
+      if (code === 1021) {
+
+        deleted++;
+
+        continue;
+      }
+
+     if (code === 3007) {
+
+  try {
+
+    await deleteWithDependencies(
+      entity,
+      id
+    );
+
+    deleted++;
+
+    continue;
+
+  } catch (depError) {
+
+    return res.status(500).json({
+      entity,
+      deleted,
+      failedId: id,
+      error:
+        depError.response?.data ||
+        depError.message
+    });
+  }
+}
+      if (code === 1049) {
+
+        await sleep(3000);
+
+        continue;
+      }
+
+      return res.status(500).json({
+        entity,
+        deleted,
+        failedId: id,
+        error:
+          e2.response?.data ||
+          e2.message
+      });
+    }
+  }
+}
+      console.log(
+        `${entity}: ${deleted}/${ids.length}`
+      );
+    }
+
+    result.push({
+      entity,
+      deleted,
+      total: ids.length
+    });
+
+    console.log(
+      `DONE ${entity}: ${deleted}/${ids.length}`
+    );
+  }
+
+  try {
+
+    await deleteGroupWithDependencies(
+      groupId
+    );
+
+  } catch (e) {
+
+    console.log(
+      'GROUP DELETE ERROR',
+      e.response?.data || e.message
+    );
+  }
+
+  res.json({
+    success: true,
+    result
+  });
+
+});
+app.get('/deleteAllChinaByPlans', async (req, res) => {
+
+  const groups = JSON.parse(
+    fs.readFileSync(
+      'china-groups.json',
+      'utf8'
+    )
+  );
+
+  const result = [];
+
+  for (const group of groups) {
+
+    try {
+
+      console.log(
+        'START',
+        group.name
+      );
+
+      // удалить всё из плана
+      await axios.get(
+        `http://localhost:3000/deleteGroupByPlan/${group.id}`
+      );
+
+      // удалить папку
+      await deleteGroupWithDependencies(
+        group.id
+      );
+
+      result.push({
+        group: group.name,
+        status: 'deleted'
+      });
+
+    } catch (e) {
+
+      result.push({
+        group: group.name,
+        status: 'failed',
+        error:
+          e.response?.data ||
+          e.message
+      });
+    }
+  }
+
+  res.json(result);
+
+});
+app.listen(3000, () => {
+    console.log('Server started: http://localhost:3000');
+}); 

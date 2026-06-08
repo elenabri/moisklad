@@ -1,0 +1,33 @@
+{
+  "paymentin": [
+    "f3898833-629c-11ed-0a80-08250055bb09"
+  ],
+  "paymentout": [],
+  "salesreturn": [
+    "7d49780f-1ad8-11ec-0a80-01a8000f03bd"
+  ],
+  "purchasereturn": [],
+  "invoiceout": [],
+  "invoicein": [],
+  "demand": [
+    "30f728db-6182-11ec-0a80-0cc3004e4ff8",
+    "9e799d2f-1479-11ec-0a80-03c6002deeab",
+    "b6830a06-365e-11ec-0a80-0d4a0010bc74",
+    "bc7332bb-1625-11ec-0a80-01cd0011794e",
+    "ef3af953-629c-11ed-0a80-08250055ba15"
+  ],
+  "supply": [
+    "d89109c7-107b-11ec-0a80-029d00059077"
+  ],
+  "purchaseorder": [
+    "555f21e2-0fc7-11ec-0a80-017d000a47bf",
+    "d379dd0b-eed9-11eb-0a80-0004000ec7d9"
+  ],
+  "customerorder": [
+    "06df84a7-57f8-11ec-0a80-08df001d3853",
+    "94da19d5-15eb-11ec-0a80-07e3000411b3",
+    "9627fc45-5eb9-11ed-0a80-0f5e009ae4d9",
+    "de7c94a0-362c-11ec-0a80-0524000555b9",
+    "f125ad13-1461-11ec-0a80-05dc0003a1dc"
+  ]
+}

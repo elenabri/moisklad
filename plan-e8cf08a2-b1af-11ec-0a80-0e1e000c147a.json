@@ -1,0 +1,23 @@
+{
+  "paymentin": [],
+  "paymentout": [],
+  "salesreturn": [],
+  "purchasereturn": [],
+  "invoiceout": [],
+  "invoicein": [],
+  "demand": [
+    "3595a160-4151-11ec-0a80-0dcf000d0f13",
+    "36e87dfb-45f4-11ec-0a80-055a0034d910"
+  ],
+  "supply": [
+    "d89109c7-107b-11ec-0a80-029d00059077"
+  ],
+  "purchaseorder": [
+    "4cd988d1-f112-11eb-0a80-02350007dc88",
+    "555f21e2-0fc7-11ec-0a80-017d000a47bf"
+  ],
+  "customerorder": [
+    "60181a55-414a-11ec-0a80-0158000be027",
+    "87dc6ba1-45ed-11ec-0a80-055a00331692"
+  ]
+}
