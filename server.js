@@ -3944,6 +3944,920 @@ app.get('/deleteAllChinaByPlans', async (req, res) => {
   res.json(result);
 
 });
+async function buildPlanForGroup(groupId) {
+
+  const href =
+    `https://api.moysklad.ru/api/remap/1.2/entity/productfolder/${groupId}`;
+
+  const entities = [
+    'customerorder',
+    'demand',
+    'salesreturn',
+    'invoiceout',
+    'invoicein',
+    'supply',
+    'purchaseorder',
+    'purchasereturn'
+  ];
+
+  const data = {};
+
+  for (const entity of entities) {
+
+    let offset = 0;
+    const rows = [];
+
+    while (true) {
+
+      const r = await api.get(
+        `/entity/${entity}?limit=1000&offset=${offset}&filter=assortment=${encodeURIComponent(href)}`
+      );
+
+      rows.push(...r.data.rows);
+
+      if (rows.length >= r.data.meta.size) {
+        break;
+      }
+
+      offset += 1000;
+    }
+
+    data[entity] = rows;
+
+    console.log(
+      groupId,
+      entity,
+      rows.length
+    );
+  }
+
+  return {
+
+    salesreturn:
+      data.salesreturn.map(
+        x => x.id
+      ),
+
+    purchasereturn:
+      data.purchasereturn.map(
+        x => x.id
+      ),
+
+    invoiceout:
+      data.invoiceout.map(
+        x => x.id
+      ),
+
+    invoicein:
+      data.invoicein.map(
+        x => x.id
+      ),
+
+    demand:
+      data.demand.map(
+        x => x.id
+      ),
+
+    supply:
+      data.supply.map(
+        x => x.id
+      ),
+
+    purchaseorder:
+      data.purchaseorder.map(
+        x => x.id
+      ),
+
+    customerorder:
+      data.customerorder.map(
+        x => x.id
+      )
+  };
+}
+app.get('/buildDeletePlansForChina', async (req, res) => {
+
+  const groups = JSON.parse(
+    fs.readFileSync(
+      'china-groups.json',
+      'utf8'
+    )
+  );
+
+  const summary = [];
+
+  for (const group of groups) {
+
+    try {
+
+      const plan =
+        await buildPlanForGroup(
+          group.id
+        );
+
+      fs.writeFileSync(
+        `plan-${group.id}.json`,
+        JSON.stringify(
+          plan,
+          null,
+          2
+        )
+      );
+
+      summary.push({
+        id: group.id,
+        name: group.name,
+
+        salesreturn:
+          plan.salesreturn.length,
+
+        purchasereturn:
+          plan.purchasereturn.length,
+
+        invoiceout:
+          plan.invoiceout.length,
+
+        invoicein:
+          plan.invoicein.length,
+
+        demand:
+          plan.demand.length,
+
+        supply:
+          plan.supply.length,
+
+        purchaseorder:
+          plan.purchaseorder.length,
+
+        customerorder:
+          plan.customerorder.length
+      });
+
+      console.log(
+        'PLAN',
+        group.name
+      );
+
+    } catch (e) {
+
+      console.log(
+        'FAILED',
+        group.name
+      );
+
+      summary.push({
+        id: group.id,
+        name: group.name,
+        error:
+          e.response?.data ||
+          e.message
+      });
+    }
+  }
+
+  fs.writeFileSync(
+    'china-delete-summary.json',
+    JSON.stringify(
+      summary,
+      null,
+      2
+    )
+  );
+
+  res.json({
+    groups: groups.length,
+    built: summary.length
+  });
+
+});
+app.get('/buildGlobalCustomerOrders', async (req, res) => {
+
+  const groups = JSON.parse(
+    fs.readFileSync(
+      'china-groups.json',
+      'utf8'
+    )
+  );
+
+  const orders = new Set();
+
+  for (const group of groups) {
+
+    console.log(
+      'GROUP',
+      group.name,
+      group.id
+    );
+
+    const href =
+      `https://api.moysklad.ru/api/remap/1.2/entity/productfolder/${group.id}`;
+
+    let offset = 0;
+    let groupCount = 0;
+
+    while (true) {
+
+      const r = await api.get(
+        `/entity/customerorder?limit=1000&offset=${offset}&filter=assortment=${encodeURIComponent(href)}`
+      );
+
+      for (const row of r.data.rows) {
+        orders.add(row.id);
+      }
+
+      groupCount += r.data.rows.length;
+
+      if (
+        offset + r.data.rows.length >=
+        r.data.meta.size
+      ) {
+        break;
+      }
+
+      offset += 1000;
+    }
+
+    console.log(
+      group.name,
+      'customerorders',
+      groupCount,
+      'total',
+      orders.size
+    );
+  }
+
+  fs.writeFileSync(
+    'global-customerorders.json',
+    JSON.stringify(
+      [...orders],
+      null,
+      2
+    )
+  );
+
+  res.json({
+    customerorders: orders.size
+  });
+
+});
+app.get('/buildGlobalDemands', async (req, res) => {
+
+  const groups = JSON.parse(
+    fs.readFileSync(
+      'china-groups.json',
+      'utf8'
+    )
+  );
+
+  const demands = new Set();
+
+  for (const group of groups) {
+
+    console.log(
+      'GROUP',
+      group.name,
+      group.id
+    );
+
+    const href =
+      `https://api.moysklad.ru/api/remap/1.2/entity/productfolder/${group.id}`;
+
+    let offset = 0;
+    let groupCount = 0;
+
+    while (true) {
+
+      const r = await api.get(
+        `/entity/demand?limit=1000&offset=${offset}&filter=assortment=${encodeURIComponent(href)}`
+      );
+
+      for (const row of r.data.rows) {
+        demands.add(row.id);
+      }
+
+      groupCount += r.data.rows.length;
+
+      if (
+        offset + r.data.rows.length >=
+        r.data.meta.size
+      ) {
+        break;
+      }
+
+      offset += 1000;
+    }
+
+    console.log(
+      group.name,
+      'demands',
+      groupCount,
+      'total',
+      demands.size
+    );
+  }
+
+  fs.writeFileSync(
+    'global-demands.json',
+    JSON.stringify(
+      [...demands],
+      null,
+      2
+    )
+  );
+
+  res.json({
+    demands: demands.size
+  });
+
+});
+app.get('/deleteGlobalDemands', async (req, res) => {
+
+  const ids = JSON.parse(
+    fs.readFileSync(
+      'global-demands.json',
+      'utf8'
+    )
+  );
+
+  let deleted = 0;
+
+  for (let i = 0; i < ids.length; i += 100) {
+
+    const batch =
+      ids.slice(i, i + 100);
+
+    try {
+
+      await deleteBatch(
+        'demand',
+        batch
+      );
+
+      deleted += batch.length;
+
+    } catch {
+
+      continue;
+    }
+
+    if (deleted % 1000 === 0) {
+
+      console.log(
+        `demand ${deleted}/${ids.length}`
+      );
+    }
+  }
+
+  res.json({
+    total: ids.length,
+    deleted
+  });
+
+});
+app.get('/deleteGlobalCustomerOrders', async (req, res) => {
+
+  const ids = JSON.parse(
+    fs.readFileSync(
+      'global-customerorders.json',
+      'utf8'
+    )
+  );
+
+  let deleted = 0;
+
+  for (let i = 0; i < ids.length; i += 100) {
+
+    const batch =
+      ids.slice(i, i + 100);
+
+    try {
+
+      await deleteBatch(
+        'customerorder',
+        batch
+      );
+
+      deleted += batch.length;
+
+    } catch {
+
+      continue;
+    }
+
+    if (deleted % 1000 === 0) {
+
+      console.log(
+        `customerorder ${deleted}/${ids.length}`
+      );
+    }
+  }
+
+  res.json({
+    total: ids.length,
+    deleted
+  });
+
+});
+app.get('/deleteChinaDemandsAndOrders', async (req, res) => {
+
+  visited.clear();
+
+  const groups = JSON.parse(
+    fs.readFileSync(
+      'china-groups.json',
+      'utf8'
+    )
+  );
+
+  const demands = new Set();
+  const orders = new Set();
+
+  for (const group of groups) {
+
+    const href =
+      `https://api.moysklad.ru/api/remap/1.2/entity/productfolder/${group.id}`;
+
+    for (const entity of [
+      'demand',
+      'customerorder'
+    ]) {
+
+      let offset = 0;
+
+      while (true) {
+
+        const r = await api.get(
+          `/entity/${entity}?limit=1000&offset=${offset}&filter=assortment=${encodeURIComponent(href)}`
+        );
+
+        for (const row of r.data.rows) {
+
+          if (entity === 'demand') {
+            demands.add(row.id);
+          } else {
+            orders.add(row.id);
+          }
+        }
+
+        if (
+          offset + r.data.rows.length >=
+          r.data.meta.size
+        ) {
+          break;
+        }
+
+        offset += 1000;
+      }
+    }
+  }
+
+  async function remove(entity, ids) {
+
+    let deleted = 0;
+
+    const list = [...ids];
+
+    for (let i = 0; i < list.length; i += 100) {
+
+      const batch =
+        list.slice(i, i + 100);
+
+      try {
+
+        await deleteBatch(
+          entity,
+          batch
+        );
+
+        deleted += batch.length;
+
+      } catch {
+
+        for (const id of batch) {
+
+          try {
+
+            await deleteBatch(
+              entity,
+              [id]
+            );
+
+            deleted++;
+
+          } catch (e2) {
+
+            const code =
+              e2.response?.data?.errors?.[0]?.code ||
+              e2.response?.data?.[0]?.errors?.[0]?.code;
+
+            if (
+              code === 1021
+            ) {
+
+              deleted++;
+
+              continue;
+            }
+
+            if (
+              code === 3007 ||
+              code === 1028
+            ) {
+
+              try {
+
+                await deleteWithDependencies(
+                  entity,
+                  id
+                );
+
+                deleted++;
+
+              } catch {}
+
+              continue;
+            }
+
+            if (
+              code === 1049
+            ) {
+
+              await sleep(2000);
+
+              continue;
+            }
+          }
+        }
+      }
+
+      if (deleted % 1000 === 0) {
+
+        console.log(
+          `${entity}: ${deleted}/${list.length}`
+        );
+      }
+    }
+
+    return deleted;
+  }
+
+  const deletedDemands =
+    await remove(
+      'demand',
+      demands
+    );
+
+  const deletedOrders =
+    await remove(
+      'customerorder',
+      orders
+    );
+
+  res.json({
+    demands: demands.size,
+    deletedDemands,
+    customerorders: orders.size,
+    deletedOrders
+  });
+
+});
+app.get('/deleteChinaDemands', async (req, res) => {
+
+  const groups = JSON.parse(
+    fs.readFileSync(
+      'china-groups.json',
+      'utf8'
+    )
+  );
+
+  const demands = new Set();
+
+  for (const group of groups) {
+
+    console.log(
+      'SCAN',
+      group.name
+    );
+
+    const href =
+      `https://api.moysklad.ru/api/remap/1.2/entity/productfolder/${group.id}`;
+
+    let offset = 0;
+
+    while (true) {
+
+      const r = await api.get(
+        `/entity/demand?limit=1000&offset=${offset}&filter=assortment=${encodeURIComponent(href)}`
+      );
+
+      for (const row of r.data.rows) {
+        demands.add(row.id);
+      }
+
+      if (
+        offset + r.data.rows.length >=
+        r.data.meta.size
+      ) {
+        break;
+      }
+
+      offset += 1000;
+    }
+
+    console.log(
+      group.name,
+      'total demands',
+      demands.size
+    );
+  }
+
+  const ids = [...demands];
+
+  console.log(
+    'FOUND DEMANDS',
+    ids.length
+  );
+
+  let deleted = 0;
+
+  for (let i = 0; i < ids.length; i += 100) {
+
+    const batch =
+      ids.slice(i, i + 100);
+
+    try {
+
+      await deleteBatch(
+        'demand',
+        batch
+      );
+
+      deleted += batch.length;
+
+    } catch (e) {
+
+      const errors =
+        e.response?.data || [];
+
+      const onlyIgnorable =
+        Array.isArray(errors) &&
+        errors.length > 0 &&
+        errors.every(item => {
+
+          if (item.info) {
+            return true;
+          }
+
+          const code =
+            item.errors?.[0]?.code;
+
+          return (
+            code === 1021 ||
+            code === 3007
+          );
+        });
+
+      if (onlyIgnorable) {
+
+        deleted += batch.length;
+
+        continue;
+      }
+
+      console.log(
+        JSON.stringify(
+          errors,
+          null,
+          2
+        )
+      );
+
+      for (const id of batch) {
+
+        try {
+
+          await deleteBatch(
+            'demand',
+            [id]
+          );
+
+          deleted++;
+
+        } catch (e2) {
+
+          const code =
+            e2.response?.data?.errors?.[0]?.code ||
+            e2.response?.data?.[0]?.errors?.[0]?.code;
+
+          if (
+            code === 1021 ||
+            code === 3007
+          ) {
+
+            deleted++;
+
+            continue;
+          }
+
+          if (code === 1028) {
+
+            try {
+
+              await deleteWithDependencies(
+                'demand',
+                id
+              );
+
+              deleted++;
+
+            } catch {}
+
+            continue;
+          }
+
+          console.log(
+            'FAILED DEMAND',
+            id,
+            code
+          );
+        }
+      }
+    }
+
+    if (deleted % 1000 === 0) {
+
+      console.log(
+        `demand ${deleted}/${ids.length}`
+      );
+    }
+  }
+
+  res.json({
+    found: ids.length,
+    deleted
+  });
+
+});
+app.get('/deleteChinaMoves', async (req, res) => {
+
+  const groups = JSON.parse(
+    fs.readFileSync(
+      'china-groups.json',
+      'utf8'
+    )
+  );
+
+  const moves = new Set();
+
+  for (const group of groups) {
+
+    console.log(
+      'SCAN',
+      group.name
+    );
+
+    const href =
+      `https://api.moysklad.ru/api/remap/1.2/entity/productfolder/${group.id}`;
+
+    let offset = 0;
+
+    while (true) {
+
+      const r = await api.get(
+        `/entity/move?limit=1000&offset=${offset}&filter=assortment=${encodeURIComponent(href)}`
+      );
+
+      for (const row of r.data.rows) {
+        moves.add(row.id);
+      }
+
+      if (
+        offset + r.data.rows.length >=
+        r.data.meta.size
+      ) {
+        break;
+      }
+
+      offset += 1000;
+    }
+
+    console.log(
+      group.name,
+      'total moves',
+      moves.size
+    );
+  }
+
+  const ids = [...moves];
+
+  console.log(
+    'FOUND MOVES',
+    ids.length
+  );
+
+  let deleted = 0;
+
+  for (let i = 0; i < ids.length; i += 100) {
+
+    const batch =
+      ids.slice(i, i + 100);
+
+    try {
+
+      await deleteBatch(
+        'move',
+        batch
+      );
+
+      deleted += batch.length;
+
+    } catch (e) {
+
+      const errors =
+        e.response?.data || [];
+
+      const onlyIgnorable =
+        Array.isArray(errors) &&
+        errors.length > 0 &&
+        errors.every(item => {
+
+          if (item.info) {
+            return true;
+          }
+
+          const code =
+            item.errors?.[0]?.code;
+
+          return (
+            code === 1021 ||
+            code === 3007
+          );
+        });
+
+      if (onlyIgnorable) {
+
+        deleted += batch.length;
+
+        continue;
+      }
+
+      console.log(
+        JSON.stringify(
+          errors,
+          null,
+          2
+        )
+      );
+
+      for (const id of batch) {
+
+        try {
+
+          await deleteBatch(
+            'move',
+            [id]
+          );
+
+          deleted++;
+
+        } catch (e2) {
+
+          const code =
+            e2.response?.data?.errors?.[0]?.code ||
+            e2.response?.data?.[0]?.errors?.[0]?.code;
+
+          if (
+            code === 1021 ||
+            code === 3007
+          ) {
+
+            deleted++;
+
+            continue;
+          }
+
+          console.log(
+            'FAILED MOVE',
+            id,
+            code
+          );
+        }
+      }
+    }
+
+    if (deleted % 1000 === 0) {
+
+      console.log(
+        `move ${deleted}/${ids.length}`
+      );
+    }
+  }
+
+  res.json({
+    found: ids.length,
+    deleted
+  });
+
+});
 app.listen(3000, () => {
     console.log('Server started: http://localhost:3000');
 }); 
